@@ -1,0 +1,17 @@
+# Halcyon runtime output (rendered configs, caches, logs)
+/runtime/
+/config/strata-*.json
+/config/strata-*.json.bak*
+/config/strata-*.warm-start*
+/config/*.log
+/config/models_dir.txt
+
+# weights / builds / venvs (never committed)
+/models/
+/build*/
+/terminal/.venv/
+/terminal/engine-poly/
+/terminal/build/
+__pycache__/
+*.pyc
+*.log

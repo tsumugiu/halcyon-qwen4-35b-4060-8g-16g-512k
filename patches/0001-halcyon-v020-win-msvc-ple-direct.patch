@@ -1,0 +1,71 @@
+From 6d959b08c062a2eb24cfa0bad878cf1503615c17 Mon Sep 17 00:00:00 2001
+From: tsumugiu <225871229+tsumugiu@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 21:04:33 +0800
+Subject: [PATCH] win32: MSVC build fixes and PLE-direct mapping on Windows
+
+- engine_vision.cpp: _putenv_s shim for setenv/unsetenv (C3861)
+- vit_gpu.cu: _fseeki64 on _WIN32 (fseeko is undefined on MSVC)
+- qwen4.cpp: with --ple-direct, drop the extra GGUF mmap on Windows (#1517)
+---
+ engine/src/poly/engine_vision.cpp | 10 ++++++++++
+ engine/src/poly/qwen4.cpp         |  6 ++++++
+ engine/src/poly/vit_gpu.cu        |  4 ++++
+ 3 files changed, 20 insertions(+)
+
+diff --git a/engine/src/poly/engine_vision.cpp b/engine/src/poly/engine_vision.cpp
+index 9ec08ae..d0a38d2 100644
+--- a/engine/src/poly/engine_vision.cpp
++++ b/engine/src/poly/engine_vision.cpp
+@@ -2,6 +2,16 @@
+ #include "engine_vision.hpp"
+ #include <chrono>
+ 
++#if defined(_WIN32)
++#include <cstdlib>
++namespace {
++int strata_vision_setenv(const char* name, const char* value) { return _putenv_s(name, value); }
++int strata_vision_unsetenv(const char* name) { return _putenv_s(name, ""); }
++}  // namespace
++#define setenv(name, value, overwrite) ((void) (overwrite), strata_vision_setenv((name), (value)))
++#define unsetenv(name) strata_vision_unsetenv((name))
++#endif
++
+ #if defined(STRATA_VIT_GPU) && defined(STRATA_VIT_CUDA)
+ #include "vit_gpu.h"
+ #include "vit_geometry.h"
+diff --git a/engine/src/poly/qwen4.cpp b/engine/src/poly/qwen4.cpp
+index b642eb1..ec299c2 100644
+--- a/engine/src/poly/qwen4.cpp
++++ b/engine/src/poly/qwen4.cpp
+@@ -1658,6 +1658,12 @@ void Qwen4::load_geometry() {
+             std::fprintf(stderr, "strata-poly: qwen4: PLE table from %s (%s, %llu rows, %.2f GiB, %s)\n",
+                          ple_gg_->path().c_str(), pt->type_name(), (unsigned long long) ple_table_rows_,
+                          (double) ple_table_bytes_ / 1073741824.0, ple_direct_ ? "direct" : "mmap");
++            if (ple_direct_) {
++                // Direct PLE reader owns its own unbuffered handle; release the extra GGUF mmap so Windows
++                // does not keep a conflicting cached mapping open on the same file (#1517).
++                ple_gg_.reset();
++                ple_gg_bytes_ = 0;
++            }
+         }
+         has_ple_ = true;
+         // The gather (dequant_tok in prepare_ple) reads random rows of a table larger than RAM, whose pages keep
+diff --git a/engine/src/poly/vit_gpu.cu b/engine/src/poly/vit_gpu.cu
+index 0e4c337..d72ccdb 100644
+--- a/engine/src/poly/vit_gpu.cu
++++ b/engine/src/poly/vit_gpu.cu
+@@ -2687,7 +2687,11 @@ struct VitGpuImpl {
+         for (const WSource& w : wsrc) {
+             if (w.from_file) {
+                 if (!f) { err = "cannot open " + mmproj_path; ok = false; break; }
++#if defined(_WIN32)
++                if (_fseeki64(f, (long long) w.file_at, SEEK_SET) != 0) { err = "cannot seek in " + mmproj_path; ok = false; break; }
++#else
+                 if (fseeko(f, (off_t) w.file_at, SEEK_SET) != 0) { err = "cannot seek in " + mmproj_path; ok = false; break; }
++#endif
+                 size_t done = 0;
+                 while (done < w.len) {
+                     const size_t step = std::min<size_t>(w.len - done, (size_t) 8 << 20);
+-- 
+2.54.0.windows.1
+
