@@ -39,7 +39,8 @@ def main() -> int:
     models = Path(args.models).resolve() if args.models else ROOT / "models"
     tools = ROOT / "terminal" / "tools" / "strata_tokenizer.py"
     if not tools.is_file():
-        fail(f"缺上游工具 {tools} —— 先 git clone Skyrayss/halcyon（v0.2.0，已含本 fork 的补丁）")
+        fail(f"缺上游工具 {tools} —— 先把 Skyrayss/halcyon v0.2.0 (e444232) clone 下来、git apply patches\\0001-halcyon-v020-win-msvc-ple-direct.patch，"
+             "再把本仓库的 config/ 与 deploy/ 拷进 clone 根，并在 clone 根运行本脚本")
 
     # 1) 权重
     items = files_for(args.profile)
